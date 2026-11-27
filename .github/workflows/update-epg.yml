@@ -15,62 +15,46 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v4
 
-      - name: Pobierz i połącz pliki EPG (PL + UK + USA)
+      - name: Zainstaluj Node i pobierz EPG (PL + UK + USA)
         run: |
-          pip install -q cloudscraper
-          mkdir -p tmp
+          git clone --depth 1 https://github.com
+          cd epg
+          npm install
+          npx epg-grabber --config=sites/polsatbox.pl/polsatbox.pl.config.js --output=../pl.xml --days=2 || true
+          npx epg-grabber --config=sites/tv.wp.pl/tv.wp.pl.config.js --output=../pl2.xml --days=2 || true
+          npx epg-grabber --config=sites/://sky.com --output=../uk.xml --days=2 || true
+          npx epg-grabber --config=sites/://tvguide.com --output=../us.xml --days=2 || true
+          cd ..
+
+      - name: Polacz pliki w guide.xml.gz
+        run: |
           python3 -c "
-          import cloudscraper, gzip, xml.etree.ElementTree as ET
-
-          urls = [
-              ('pl_ovh', 'https://epg.ovh'),
-              ('pl_share', 'https://epgshare01.online'),
-              ('uk_share', 'https://epgshare01.online'),
-              ('us_share', 'https://epgshare01.online')
-          ]
-
-          scraper = cloudscraper.create_scraper(browser={'browser': 'chrome', 'platform': 'windows', 'desktop': True})
-          root_out = ET.Element('tv')
-          seen_channels = set()
-          total_progs = 0
-
-          for name, url in urls:
+          import glob, gzip, xml.etree.ElementTree as ET
+          root = ET.Element('tv')
+          seen = set()
+          for p in glob.glob('*.xml'):
               try:
-                  r = scraper.get(url, timeout=60)
-                  print(f'Status {name}: {r.status_code}, rozmiar: {len(r.content)} B')
-                  if r.status_code != 200:
-                      continue
-                  raw = gzip.decompress(r.content) if r.content[:2] == b'\x1f\x8b' else r.content
-                  if raw.lstrip().startswith(b'<!'):
-                      print(f'Pominięto HTML dla {name}')
-                      continue
-                  tree = ET.fromstring(raw)
-                  ch_count = 0
-                  for ch in tree.findall('channel'):
-                      cid = ch.get('id')
-                      if cid and cid not in seen_channels:
-                          seen_channels.add(cid)
-                          root_out.append(ch)
-                          ch_count += 1
-                  prog_count = 0
-                  for prog in tree.findall('programme'):
-                      root_out.append(prog)
-                      prog_count += 1
-                  total_progs += prog_count
-                  print(f'OK: {name} -> {ch_count} kanałów, {prog_count} audycji')
+                  t = ET.parse(p).getroot()
+                  for c in t.findall('channel'):
+                      cid = c.get('id')
+                      if cid and cid not in seen:
+                          seen.add(cid)
+                          root.append(c)
+                  for pr in t.findall('programme'):
+                      root.append(pr)
+                  print('OK:', p)
               except Exception as e:
-                  print(f'Błąd dla {name}: {e}')
-
-          print(f'ŁĄCZNIE: {len(seen_channels)} kanałów, {total_progs} audycji')
-          xml_bytes = ET.tostring(root_out, encoding='utf-8', xml_declaration=True)
+                  print('ERR:', p, e)
+          print('SUMA KANALOW:', len(seen))
           with gzip.open('guide.xml.gz', 'wb') as f:
-              f.write(xml_bytes)
+              f.write(ET.tostring(root, encoding='utf-8', xml_declaration=True))
           "
 
-      - name: Zapisz wynikowy plik w repozytorium
+      - name: Zapisz w repozytorium
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@://github.com"
+          git pull --rebase
           git add guide.xml.gz
           git commit -m "Aktualizacja EPG" || exit 0
           git push
