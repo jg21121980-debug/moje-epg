@@ -17,24 +17,34 @@ jobs:
 
       - name: Pobierz i połącz pliki EPG (PL + UK + USA)
         run: |
+          pip install -q cloudscraper
           mkdir -p tmp
-          curl -fL -A "Mozilla/5.0" "https://epg.ovh" -o tmp/pl_ovh.xml.gz || true
-          curl -fL -A "Mozilla/5.0" "https://epgshare01.online" -o tmp/pl.xml.gz || true
-          curl -fL -A "Mozilla/5.0" "https://epgshare01.online" -o tmp/uk.xml.gz || true
-          curl -fL -A "Mozilla/5.0" "https://epgshare01.online" -o tmp/us.xml.gz || true
-          ls -lh tmp/
-
           python3 -c "
-          import glob, gzip, xml.etree.ElementTree as ET
+          import cloudscraper, gzip, xml.etree.ElementTree as ET
 
+          urls = [
+              ('pl_ovh', 'https://epg.ovh'),
+              ('pl_share', 'https://epgshare01.online'),
+              ('uk_share', 'https://epgshare01.online'),
+              ('us_share', 'https://epgshare01.online')
+          ]
+
+          scraper = cloudscraper.create_scraper(browser={'browser': 'chrome', 'platform': 'windows', 'desktop': True})
           root_out = ET.Element('tv')
           seen_channels = set()
           total_progs = 0
 
-          for path in sorted(glob.glob('tmp/*.xml.gz')):
+          for name, url in urls:
               try:
-                  with gzip.open(path, 'rb') as f:
-                      tree = ET.fromstring(f.read())
+                  r = scraper.get(url, timeout=60)
+                  print(f'Status {name}: {r.status_code}, rozmiar: {len(r.content)} B')
+                  if r.status_code != 200:
+                      continue
+                  raw = gzip.decompress(r.content) if r.content[:2] == b'\x1f\x8b' else r.content
+                  if raw.lstrip().startswith(b'<!'):
+                      print(f'Pominięto HTML dla {name}')
+                      continue
+                  tree = ET.fromstring(raw)
                   ch_count = 0
                   for ch in tree.findall('channel'):
                       cid = ch.get('id')
@@ -47,9 +57,9 @@ jobs:
                       root_out.append(prog)
                       prog_count += 1
                   total_progs += prog_count
-                  print(f'OK: {path} -> {ch_count} kanałów, {prog_count} audycji')
+                  print(f'OK: {name} -> {ch_count} kanałów, {prog_count} audycji')
               except Exception as e:
-                  print(f'Błąd dla {path}: {e}')
+                  print(f'Błąd dla {name}: {e}')
 
           print(f'ŁĄCZNIE: {len(seen_channels)} kanałów, {total_progs} audycji')
           xml_bytes = ET.tostring(root_out, encoding='utf-8', xml_declaration=True)
