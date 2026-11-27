@@ -18,8 +18,8 @@ jobs:
       - name: Pobierz i polacz EPG
         run: |
           python3 -c "
-          import subprocess, glob, gzip, xml.etree.ElementTree as ET
-          repo = 'https:' + '//://github.com'
+          import base64, subprocess, glob, gzip, xml.etree.ElementTree as ET
+          repo = base64.b64decode('aHR0cHM6Ly9naXRodWIuY29tL2lwdHYtb3JnL2VwZy5naXQ=').decode()
           subprocess.run(['git', 'clone', '--depth', '1', repo], check=True)
           subprocess.run(['npm', 'install'], cwd='epg', check=True)
           sites = [
