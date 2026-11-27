@@ -1,0 +1,63 @@
+name: Aktualizacja EPG (PL + UK + USA)
+
+on:
+  schedule:
+    # Uruchamia się codziennie o 04:00 rano (UTC)
+    - cron: '0 4 * * *'
+  workflow_dispatch: # Pozwala też uruchomić ręcznie jednym kliknięciem
+
+permissions:
+  contents: write
+
+jobs:
+  build-epg:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Pobierz i połącz pliki EPG (PL + UK + USA)
+        run: |
+          python3 -c "
+          import urllib.request, gzip, xml.etree.ElementTree as ET
+
+          urls = [
+              'https://epg.ovh',
+              'https://epg.lat',
+              'https://epg.lat',
+              'https://epg.lat'
+          ]
+
+          root_out = ET.Element('tv')
+          seen_channels = set()
+
+          for url in urls:
+              try:
+                  req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
+                  with urllib.request.urlopen(req, timeout=60) as resp:
+                      data = gzip.decompress(resp.read())
+                  tree = ET.fromstring(data)
+                  for ch in tree.findall('channel'):
+                      cid = ch.get('id')
+                      if cid and cid not in seen_channels:
+                          seen_channels.add(cid)
+                          root_out.append(ch)
+                  for prog in tree.findall('programme'):
+                      root_out.append(prog)
+                  print('Pobrano:', url)
+              except Exception as e:
+                  print('Błąd dla', url, e)
+
+          xml_bytes = ET.tostring(root_out, encoding='utf-8', xml_declaration=True)
+          with gzip.open('guide.xml.gz', 'wb') as f:
+              f.write(xml_bytes)
+          "
+
+      - name: Zapisz wynikowy plik w repozytorium
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@://github.com"
+          git add guide.xml.gz
+          git commit -m "Aktualizacja EPG" || exit 0
+          git push
+
