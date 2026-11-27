@@ -15,21 +15,21 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v4
 
-      - name: Zainstaluj Node i pobierz EPG (PL + UK + USA)
-        run: |
-          git clone --depth 1 https://github.com
-          cd epg
-          npm install
-          npx epg-grabber --config=sites/polsatbox.pl/polsatbox.pl.config.js --output=../pl.xml --days=2 || true
-          npx epg-grabber --config=sites/tv.wp.pl/tv.wp.pl.config.js --output=../pl2.xml --days=2 || true
-          npx epg-grabber --config=sites/://sky.com --output=../uk.xml --days=2 || true
-          npx epg-grabber --config=sites/://tvguide.com --output=../us.xml --days=2 || true
-          cd ..
-
-      - name: Polacz pliki w guide.xml.gz
+      - name: Pobierz i polacz EPG
         run: |
           python3 -c "
-          import glob, gzip, xml.etree.ElementTree as ET
+          import subprocess, glob, gzip, xml.etree.ElementTree as ET
+          repo = 'https:' + '//://github.com'
+          subprocess.run(['git', 'clone', '--depth', '1', repo], check=True)
+          subprocess.run(['npm', 'install'], cwd='epg', check=True)
+          sites = [
+              ('sites/polsatbox.pl/polsatbox.pl.config.js', '../pl.xml'),
+              ('sites/tv.wp.pl/tv.wp.pl.config.js', '../pl2.xml'),
+              ('sites/://sky.com', '../uk.xml'),
+              ('sites/://tvguide.com', '../us.xml')
+          ]
+          for cfg, out in sites:
+              subprocess.run(['npx', 'epg-grabber', '--config=' + cfg, '--output=' + out, '--days=2'], cwd='epg')
           root = ET.Element('tv')
           seen = set()
           for p in glob.glob('*.xml'):
@@ -53,7 +53,7 @@ jobs:
       - name: Zapisz w repozytorium
         run: |
           git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@://github.com"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
           git pull --rebase
           git add guide.xml.gz
           git commit -m "Aktualizacja EPG" || exit 0
