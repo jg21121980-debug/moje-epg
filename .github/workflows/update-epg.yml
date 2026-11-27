@@ -2,9 +2,8 @@ name: Aktualizacja EPG (PL + UK + USA)
 
 on:
   schedule:
-    # Uruchamia się codziennie o 04:00 rano (UTC)
     - cron: '0 4 * * *'
-  workflow_dispatch: # Pozwala też uruchomić ręcznie jednym kliknięciem
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -18,36 +17,41 @@ jobs:
 
       - name: Pobierz i połącz pliki EPG (PL + UK + USA)
         run: |
-          python3 -c "
-          import urllib.request, gzip, xml.etree.ElementTree as ET
+          mkdir -p tmp
+          curl -fL -A "Mozilla/5.0" "https://epg.ovh" -o tmp/pl_ovh.xml.gz || true
+          curl -fL -A "Mozilla/5.0" "https://epgshare01.online" -o tmp/pl.xml.gz || true
+          curl -fL -A "Mozilla/5.0" "https://epgshare01.online" -o tmp/uk.xml.gz || true
+          curl -fL -A "Mozilla/5.0" "https://epgshare01.online" -o tmp/us.xml.gz || true
+          ls -lh tmp/
 
-          urls = [
-              'https://epg.ovh',
-              'https://epg.lat',
-              'https://epg.lat',
-              'https://epg.lat'
-          ]
+          python3 -c "
+          import glob, gzip, xml.etree.ElementTree as ET
 
           root_out = ET.Element('tv')
           seen_channels = set()
+          total_progs = 0
 
-          for url in urls:
+          for path in sorted(glob.glob('tmp/*.xml.gz')):
               try:
-                  req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
-                  with urllib.request.urlopen(req, timeout=60) as resp:
-                      data = gzip.decompress(resp.read())
-                  tree = ET.fromstring(data)
+                  with gzip.open(path, 'rb') as f:
+                      tree = ET.fromstring(f.read())
+                  ch_count = 0
                   for ch in tree.findall('channel'):
                       cid = ch.get('id')
                       if cid and cid not in seen_channels:
                           seen_channels.add(cid)
                           root_out.append(ch)
+                          ch_count += 1
+                  prog_count = 0
                   for prog in tree.findall('programme'):
                       root_out.append(prog)
-                  print('Pobrano:', url)
+                      prog_count += 1
+                  total_progs += prog_count
+                  print(f'OK: {path} -> {ch_count} kanałów, {prog_count} audycji')
               except Exception as e:
-                  print('Błąd dla', url, e)
+                  print(f'Błąd dla {path}: {e}')
 
+          print(f'ŁĄCZNIE: {len(seen_channels)} kanałów, {total_progs} audycji')
           xml_bytes = ET.tostring(root_out, encoding='utf-8', xml_declaration=True)
           with gzip.open('guide.xml.gz', 'wb') as f:
               f.write(xml_bytes)
@@ -60,4 +64,3 @@ jobs:
           git add guide.xml.gz
           git commit -m "Aktualizacja EPG" || exit 0
           git push
-
